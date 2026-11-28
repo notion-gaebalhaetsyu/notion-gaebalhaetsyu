@@ -108,7 +108,7 @@ export default function ResponsiveNav({ user, role }: ResponsiveNavProps) {
               href="/creators/join"
               className="w-full text-center py-3 rounded-xl bg-custard-cream/60 border border-toast-brown/30 text-ink font-bold hover:bg-custard-cream transition-colors text-sm"
             >
-              🧑‍🍳 1기 제작자 인증하기
+              🧑‍🍳 회원 인증하기
             </Link>
           )}
           <Link
