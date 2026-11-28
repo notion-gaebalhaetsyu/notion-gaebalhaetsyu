@@ -62,6 +62,7 @@ export default function CreatorJoinPage() {
                   className="w-full appearance-none bg-bakery-beige border border-toast-brown/30 text-ink rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-forest-green/50 font-medium"
                 >
                   <option value="개발했슈 1기">개발했슈 1기</option>
+                  <option value="개발했슈 2기">개발했슈 2기</option>
                 </select>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-toast-brown">
                   ▼

@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache'
 export async function verifyJoinCode(formData: FormData) {
   const code = (formData.get('code') as string)?.trim()
   const nickname = (formData.get('nickname') as string)?.trim()
+  const selectedCohort = (formData.get('cohort') as string)?.trim()
 
   if (!code) {
     return { error: '가입 해시코드를 입력해 주세유!' }
@@ -85,13 +86,13 @@ export async function verifyJoinCode(formData: FormData) {
 
     // 4. 구글 이메일 일치 여부 검증 (대소문자 무시)
     if (inviteData.email?.toLowerCase().trim() !== userEmail) {
-      return { 
-        error: '코드가 일치하지 않으니 관리자에게 문의해주세요.' 
+      return {
+        error: '코드가 일치하지 않으니 관리자에게 문의해주세요.'
       }
     }
 
     const now = new Date().toISOString()
-    const cohortName = inviteData.cohort || '개발했슈 1기'
+    const cohortName = inviteData.cohort || selectedCohort || '개발했슈 1기'
     const grantedRole = inviteData.role || 'provider'
     const finalNickname = nickname || inviteData.nickname || user.name || user.email.split('@')[0]
 
@@ -113,11 +114,11 @@ export async function verifyJoinCode(formData: FormData) {
         email: userEmail,
         nickname: finalNickname,
         cohort: cohortName,
-        bio_short: existingProfile.exists && existingProfile.data()?.bio_short 
-          ? existingProfile.data()?.bio_short 
+        bio_short: existingProfile.exists && existingProfile.data()?.bio_short
+          ? existingProfile.data()?.bio_short
           : `${cohortName} 제작자입니다 🍕`,
-        created_at: existingProfile.exists && existingProfile.data()?.created_at 
-          ? existingProfile.data()?.created_at 
+        created_at: existingProfile.exists && existingProfile.data()?.created_at
+          ? existingProfile.data()?.created_at
           : now,
         updated_at: now,
       }, { merge: true })
@@ -148,11 +149,11 @@ export async function verifyJoinCode(formData: FormData) {
         email: userEmail,
         nickname: finalNickname,
         cohort: cohortName,
-        bio_short: existingProfile.exists() && existingProfile.data()?.bio_short 
-          ? existingProfile.data()?.bio_short 
+        bio_short: existingProfile.exists() && existingProfile.data()?.bio_short
+          ? existingProfile.data()?.bio_short
           : `${cohortName} 제작자입니다 🍕`,
-        created_at: existingProfile.exists() && existingProfile.data()?.created_at 
-          ? existingProfile.data()?.created_at 
+        created_at: existingProfile.exists() && existingProfile.data()?.created_at
+          ? existingProfile.data()?.created_at
           : now,
         updated_at: now,
       }, { merge: true })
