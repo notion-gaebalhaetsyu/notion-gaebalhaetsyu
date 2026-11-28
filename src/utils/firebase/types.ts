@@ -6,11 +6,13 @@ export type ReportStatus = 'new' | 'reviewing' | 'resolved' | 'closed';
 export type EventType = 'view' | 'copy_embed' | 'copy_share' | 'like' | 'unlike';
 
 export interface DbUser {
-  id: string; // Firebase Auth UID
+  id: string; // Document ID (email or Firebase Auth UID)
+  uid?: string; // Firebase Auth UID
   email: string;
   name?: string;
   avatar_url?: string;
   role: UserRole;
+  cohort?: string;
   created_at: string;
   updated_at: string;
 }

@@ -4,18 +4,32 @@ import { useState } from 'react'
 import { DbUser, UserRole } from '@/utils/firebase/types'
 import { updateUserRoleAction } from '@/app/admin/actions'
 
+const COHORT_OPTIONS = ['개발했슈 1기', '개발했슈 2기'] as const
+
+const isProviderRole = (role: string) => role === 'provider' || role === 'creator'
+
 export default function UserManager({ initialUsers }: { initialUsers: DbUser[] }) {
   const [users, setUsers] = useState<DbUser[]>(initialUsers)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'provider' | 'visitor'>('all')
 
-  const handleRoleChange = async (id: string, newRole: UserRole) => {
-    setUpdatingId(id)
+  const handleRoleChange = async (user: DbUser, newRole: UserRole) => {
+    setUpdatingId(user.id)
     try {
-      const res = await updateUserRoleAction(id, newRole)
+      const nextCohort = newRole === 'provider'
+        ? (user.cohort || '개발했슈 1기')
+        : newRole === 'visitor'
+          ? ''
+          : undefined
+
+      const res = await updateUserRoleAction(user.id, newRole, nextCohort)
       if (res.success) {
-        setUsers(users.map(u => u.id === id ? { ...u, role: newRole } : u))
+        setUsers(prev => prev.map(u =>
+          u.id === user.id
+            ? { ...u, role: newRole, cohort: res.cohort !== undefined ? res.cohort : u.cohort }
+            : u
+        ))
       } else {
         alert(res.error || '권한 변경에 실패했습니다.')
       }
@@ -27,11 +41,42 @@ export default function UserManager({ initialUsers }: { initialUsers: DbUser[] }
     }
   }
 
-  const getRoleBadge = (role: string) => {
+  const handleCohortChange = async (user: DbUser, newCohort: string) => {
+    setUpdatingId(user.id)
+    try {
+      const normalizedRole: UserRole = user.role === 'creator' ? 'provider' : user.role
+      const res = await updateUserRoleAction(user.id, normalizedRole, newCohort)
+      if (res.success) {
+        setUsers(prev => prev.map(u =>
+          u.id === user.id
+            ? { ...u, role: normalizedRole, cohort: res.cohort !== undefined ? res.cohort : newCohort }
+            : u
+        ))
+      } else {
+        alert(res.error || '세부 권한 변경에 실패했습니다.')
+      }
+    } catch (err) {
+      console.error('Failed to update cohort', err)
+      alert('세부 권한 변경 중 오류가 발생했습니다.')
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
+  const getRoleBadge = (role: string, cohort?: string) => {
     switch(role) {
       case 'admin': return <span className="bg-forest-green text-white px-3 py-1 rounded-full text-xs font-bold">관리자 (admin)</span>
       case 'provider':
-      case 'creator': return <span className="bg-custard-cream text-ink px-3 py-1 rounded-full text-xs font-bold">제작자 (provider)</span>
+      case 'creator': return (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="bg-custard-cream text-ink px-3 py-1 rounded-full text-xs font-bold">제작자 (provider)</span>
+          {cohort && (
+            <span className="bg-forest-green/10 text-forest-green border border-forest-green/20 px-2.5 py-0.5 rounded-full text-[11px] font-bold">
+              {cohort}
+            </span>
+          )}
+        </div>
+      )
       default: return <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-xs font-bold">일반 (visitor)</span>
     }
   }
@@ -48,7 +93,8 @@ export default function UserManager({ initialUsers }: { initialUsers: DbUser[] }
       const matchEmail = user.email?.toLowerCase().includes(q)
       const matchName = user.name?.toLowerCase().includes(q)
       const matchId = user.id?.toLowerCase().includes(q)
-      return matchEmail || matchName || matchId
+      const matchCohort = user.cohort?.toLowerCase().includes(q)
+      return matchEmail || matchName || matchId || matchCohort
     }
     return true
   })
@@ -112,49 +158,91 @@ export default function UserManager({ initialUsers }: { initialUsers: DbUser[] }
               <th className="p-4">가입일</th>
               <th className="p-4">현재 권한</th>
               <th className="p-4 text-center">권한 변경</th>
+              <th className="p-4 text-center">세부 권한</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-toast-brown/10 text-sm">
-            {filteredUsers.map((user) => (
-              <tr key={user.id} className="hover:bg-black/[0.02] transition-colors">
-                <td className="p-4">
-                  <div className="flex items-center gap-3">
-                    {user.avatar_url ? (
-                      <img src={user.avatar_url} alt="" className="w-9 h-9 rounded-full object-cover border border-toast-brown/20" />
-                    ) : (
-                      <div className="w-9 h-9 rounded-full bg-forest-green/10 text-forest-green flex items-center justify-center font-bold text-xs">
-                        {(user.name || user.email || '?')[0].toUpperCase()}
+            {filteredUsers.map((user) => {
+              const isProvider = isProviderRole(user.role)
+              const hasCustomCohort = Boolean(
+                user.cohort && !COHORT_OPTIONS.includes(user.cohort as (typeof COHORT_OPTIONS)[number])
+              )
+
+              return (
+                <tr key={user.id} className="hover:bg-black/[0.02] transition-colors">
+                  <td className="p-4">
+                    <div className="flex items-center gap-3">
+                      {user.avatar_url ? (
+                        <img src={user.avatar_url} alt="" className="w-9 h-9 rounded-full object-cover border border-toast-brown/20" />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-forest-green/10 text-forest-green flex items-center justify-center font-bold text-xs">
+                          {(user.name || user.email || '?')[0].toUpperCase()}
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-bold text-ink">{user.name || user.email?.split('@')[0]}</div>
+                        <div className="text-xs text-ink/50">{user.email || '-'}</div>
                       </div>
-                    )}
-                    <div>
-                      <div className="font-bold text-ink">{user.name || user.email?.split('@')[0]}</div>
-                      <div className="text-xs text-ink/50">{user.email || '-'}</div>
                     </div>
-                  </div>
-                </td>
-                <td className="p-4 text-xs font-medium text-ink/70">
-                  {user.created_at ? new Date(user.created_at).toLocaleDateString() : '-'}
-                </td>
-                <td className="p-4">
-                  {getRoleBadge(user.role)}
-                </td>
-                <td className="p-4 text-center">
-                  <select
-                    disabled={updatingId === user.id}
-                    value={user.role === 'general' ? 'visitor' : user.role === 'creator' ? 'provider' : user.role}
-                    onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
-                    className="bg-white border border-toast-brown/30 rounded-xl px-3 py-1.5 text-xs font-bold text-ink focus:outline-none focus:border-forest-green disabled:opacity-50"
-                  >
-                    <option value="visitor">☕ 일반 (visitor)</option>
-                    <option value="provider">🧑‍🍳 제작자 (provider)</option>
-                    <option value="admin">👑 관리자 (admin)</option>
-                  </select>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="p-4 text-xs font-medium text-ink/70">
+                    {user.created_at ? new Date(user.created_at).toLocaleDateString() : '-'}
+                  </td>
+                  <td className="p-4">
+                    {getRoleBadge(user.role, user.cohort)}
+                  </td>
+                  <td className="p-4 text-center">
+                    <select
+                      disabled={updatingId === user.id}
+                      value={user.role === 'general' ? 'visitor' : user.role === 'creator' ? 'provider' : user.role}
+                      onChange={(e) => handleRoleChange(user, e.target.value as UserRole)}
+                      className="bg-white border border-toast-brown/30 rounded-xl px-3 py-1.5 text-xs font-bold text-ink focus:outline-none focus:border-forest-green disabled:opacity-50"
+                    >
+                      <option value="visitor">☕ 일반 (visitor)</option>
+                      <option value="provider">🧑‍🍳 제작자 (provider)</option>
+                      <option value="admin">👑 관리자 (admin)</option>
+                    </select>
+                  </td>
+                  <td className="p-4 text-center">
+                    {isProvider ? (
+                      <select
+                        disabled={updatingId === user.id}
+                        value={user.cohort || ''}
+                        onChange={(e) => handleCohortChange(user, e.target.value)}
+                        aria-label="세부 권한 (기수)"
+                        className="bg-white border border-toast-brown/30 rounded-xl px-3 py-1.5 text-xs font-bold text-ink focus:outline-none focus:border-forest-green disabled:opacity-50 min-w-[132px]"
+                      >
+                        {!user.cohort && <option value="">기수 미지정</option>}
+                        {COHORT_OPTIONS.map((option) => (
+                          <option key={option} value={option}>
+                            🍕 {option}
+                          </option>
+                        ))}
+                        {hasCustomCohort && (
+                          <option value={user.cohort}>
+                            🍕 {user.cohort}
+                          </option>
+                        )}
+                      </select>
+                    ) : (
+                      <select
+                        disabled
+                        value=""
+                        aria-label="세부 권한"
+                        className="bg-bakery-beige/60 border border-toast-brown/20 rounded-xl px-3 py-1.5 text-xs font-medium text-ink/40 cursor-not-allowed min-w-[132px]"
+                      >
+                        <option value="">
+                          {user.role === 'admin' ? '운영진' : '해당 없음'}
+                        </option>
+                      </select>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={4} className="p-8 text-center text-ink/50 font-medium">
+                <td colSpan={5} className="p-8 text-center text-ink/50 font-medium">
                   일치하는 회원이 없습니다.
                 </td>
               </tr>

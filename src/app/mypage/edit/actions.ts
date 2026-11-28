@@ -36,7 +36,7 @@ export async function updateProfileAction(payload: UpdateProfilePayload) {
 
     // 1. 가입/초대 코드 검증 (코드가 입력된 경우)
     const code = payload.cohort_code?.trim()
-    if (code && code !== '개발했슈 1기 인증됨') {
+    if (code && !code.endsWith('인증됨')) {
       let inviteData: any = null
       let inviteAdminDoc: any = null
       let inviteClientDoc: any = null
@@ -159,6 +159,9 @@ export async function updateProfileAction(payload: UpdateProfilePayload) {
         avatar_url: payload.character_image_url || user.avatar_url || '',
         updated_at: now,
       }
+      if (shouldGrantCohort && grantedCohort) {
+        userUpdatePayload.cohort = grantedCohort
+      }
       if (user.role !== 'admin' && grantedRole) {
         userUpdatePayload.role = grantedRole
       }
@@ -176,6 +179,9 @@ export async function updateProfileAction(payload: UpdateProfilePayload) {
         name: nickname,
         avatar_url: payload.character_image_url || user.avatar_url || '',
         updated_at: now,
+      }
+      if (shouldGrantCohort && grantedCohort) {
+        userUpdatePayload.cohort = grantedCohort
       }
       if (user.role !== 'admin' && grantedRole) {
         userUpdatePayload.role = grantedRole

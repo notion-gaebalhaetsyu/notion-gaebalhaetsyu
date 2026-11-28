@@ -34,7 +34,7 @@ export default async function MyPage() {
   const userComments = await getUserComments(user.id, user.email)
 
   // 프로필 정보 세팅
-  const isCreator = user.role === 'provider' || user.role === 'creator' || creatorProfile?.cohort === '개발했슈 1기'
+  const isCreator = user.role === 'provider' || user.role === 'creator' || Boolean(creatorProfile?.cohort)
   const profile = {
     nickname: creatorProfile?.nickname || user.name || user.email?.split('@')[0] || '익명의 제빵사',
     role: user.role === 'admin' ? '관리자 (admin)' : isCreator ? '개발했슈 제빵사 (provider) 🍕' : '일반 손님 (visitor) ☕',

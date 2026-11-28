@@ -126,6 +126,7 @@ export async function verifyJoinCode(formData: FormData) {
       // 8. users 컬렉션 role을 부여된 역할로 승급
       const userUpdate: any = {
         name: finalNickname,
+        cohort: cohortName,
         updated_at: now,
       }
       if (user.role !== 'admin') {
@@ -161,6 +162,7 @@ export async function verifyJoinCode(formData: FormData) {
       const userRef = doc(db, 'users', userEmail)
       const userUpdate: any = {
         name: finalNickname,
+        cohort: cohortName,
         updated_at: now,
       }
       if (user.role !== 'admin') {

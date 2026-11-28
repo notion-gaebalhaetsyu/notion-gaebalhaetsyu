@@ -3,7 +3,7 @@
 import { getCurrentUser } from '@/utils/firebase/server-auth'
 import { adminDb } from '@/utils/firebase/admin'
 import { db } from '@/utils/firebase/client'
-import { collection, addDoc, doc, deleteDoc, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, addDoc, doc, deleteDoc, setDoc, updateDoc, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { UserRole } from '@/utils/firebase/types'
 import { revalidatePath } from 'next/cache'
 
@@ -152,8 +152,12 @@ export async function deleteInviteAction(inviteId: string) {
   }
 }
 
-// 4. 회원 권한 변경 액션
-export async function updateUserRoleAction(userId: string, newRole: UserRole) {
+// 4. 회원 권한 및 세부 권한(기수) 변경 액션
+export async function updateUserRoleAction(
+  userId: string,
+  newRole: UserRole,
+  cohort?: string
+) {
   const user = await getCurrentUser()
   if (!user || user.role !== 'admin') {
     return { error: '관리자 권한이 필요합니다.' }
@@ -161,20 +165,206 @@ export async function updateUserRoleAction(userId: string, newRole: UserRole) {
 
   try {
     const now = new Date().toISOString()
-    if (adminDb) {
-      await adminDb.collection('users').doc(userId).set({
-        role: newRole,
-        updated_at: now,
-      }, { merge: true })
-    } else {
-      await setDoc(doc(db, 'users', userId), {
-        role: newRole,
-        updated_at: now,
-      }, { merge: true })
-    }
+    const isProviderRole = newRole === 'provider' || newRole === 'creator'
+    const isVisitorRole = newRole === 'visitor' || newRole === 'general'
 
-    revalidatePath('/admin')
-    return { success: true }
+    if (adminDb) {
+      const userRef = adminDb.collection('users').doc(userId)
+      const userSnap = await userRef.get()
+      const userData = userSnap.exists ? userSnap.data() : null
+
+      const normalizedEmail = (userData?.email || (userId.includes('@') ? userId : '')).toLowerCase().trim()
+      const targetUid = userData?.uid || (!userId.includes('@') ? userId : '')
+      const displayName = userData?.name || (normalizedEmail ? normalizedEmail.split('@')[0] : userId)
+
+      // 기존 creator_profiles 문서 탐색 (이메일, 문서ID, user_id 다각도 매칭)
+      const matchedProfileRefs = new Map<string, FirebaseFirestore.DocumentReference>()
+      let existingProfileCohort = ''
+
+      const candidateDocIds = Array.from(new Set([normalizedEmail, userId].filter(Boolean)))
+      for (const docId of candidateDocIds) {
+        const snap = await adminDb.collection('creator_profiles').doc(docId).get()
+        if (snap.exists) {
+          matchedProfileRefs.set(snap.id, snap.ref)
+          if (!existingProfileCohort && snap.data()?.cohort) {
+            existingProfileCohort = snap.data()?.cohort
+          }
+        }
+      }
+      if (targetUid) {
+        const snapByUid = await adminDb.collection('creator_profiles').where('user_id', '==', targetUid).get()
+        for (const d of snapByUid.docs) {
+          matchedProfileRefs.set(d.id, d.ref)
+          if (!existingProfileCohort && d.data()?.cohort) {
+            existingProfileCohort = d.data()?.cohort
+          }
+        }
+      }
+      if (normalizedEmail) {
+        const snapByEmail = await adminDb.collection('creator_profiles').where('email', '==', normalizedEmail).get()
+        for (const d of snapByEmail.docs) {
+          matchedProfileRefs.set(d.id, d.ref)
+          if (!existingProfileCohort && d.data()?.cohort) {
+            existingProfileCohort = d.data()?.cohort
+          }
+        }
+      }
+
+      let finalCohort: string
+      if (isProviderRole) {
+        finalCohort =
+          cohort !== undefined
+            ? cohort.trim()
+            : (userData?.cohort || existingProfileCohort || '개발했슈 1기')
+      } else if (isVisitorRole) {
+        finalCohort = ''
+      } else {
+        finalCohort = cohort !== undefined ? cohort.trim() : (userData?.cohort || '')
+      }
+
+      await userRef.set({
+        role: newRole,
+        cohort: finalCohort,
+        updated_at: now,
+      }, { merge: true })
+
+      // creator_profiles 동기화
+      if (isProviderRole) {
+        if (matchedProfileRefs.size > 0) {
+          for (const ref of matchedProfileRefs.values()) {
+            await ref.set({
+              cohort: finalCohort,
+              updated_at: now,
+            }, { merge: true })
+          }
+        } else {
+          const profileDocId = normalizedEmail || userId
+          await adminDb.collection('creator_profiles').doc(profileDocId).set({
+            id: profileDocId,
+            user_id: targetUid || userId,
+            email: normalizedEmail,
+            nickname: displayName,
+            cohort: finalCohort,
+            bio_short: finalCohort ? `${finalCohort} 제작자입니다 🍕` : '개발했슈 제작자입니다 🍕',
+            character_image_url: userData?.avatar_url || '',
+            created_at: now,
+            updated_at: now,
+          }, { merge: true })
+        }
+      } else if (isVisitorRole && matchedProfileRefs.size > 0) {
+        for (const ref of matchedProfileRefs.values()) {
+          await ref.set({
+            cohort: '',
+            updated_at: now,
+          }, { merge: true })
+        }
+      }
+
+      revalidatePath('/')
+      revalidatePath('/admin')
+      revalidatePath('/creators')
+      revalidatePath('/mypage')
+      revalidatePath('/mypage/edit')
+      return { success: true, role: newRole, cohort: finalCohort }
+    } else {
+      const userRef = doc(db, 'users', userId)
+      const userSnap = await getDoc(userRef)
+      const userData = userSnap.exists() ? userSnap.data() : null
+
+      const normalizedEmail = (userData?.email || (userId.includes('@') ? userId : '')).toLowerCase().trim()
+      const targetUid = userData?.uid || (!userId.includes('@') ? userId : '')
+      const displayName = userData?.name || (normalizedEmail ? normalizedEmail.split('@')[0] : userId)
+
+      const matchedProfileIds = new Set<string>()
+      let existingProfileCohort = ''
+
+      const candidateDocIds = Array.from(new Set([normalizedEmail, userId].filter(Boolean)))
+      for (const docId of candidateDocIds) {
+        const snap = await getDoc(doc(db, 'creator_profiles', docId))
+        if (snap.exists()) {
+          matchedProfileIds.add(snap.id)
+          if (!existingProfileCohort && snap.data()?.cohort) {
+            existingProfileCohort = snap.data()?.cohort
+          }
+        }
+      }
+      if (targetUid) {
+        const qUid = query(collection(db, 'creator_profiles'), where('user_id', '==', targetUid))
+        const snapByUid = await getDocs(qUid)
+        for (const d of snapByUid.docs) {
+          matchedProfileIds.add(d.id)
+          if (!existingProfileCohort && d.data()?.cohort) {
+            existingProfileCohort = d.data()?.cohort
+          }
+        }
+      }
+      if (normalizedEmail) {
+        const qEmail = query(collection(db, 'creator_profiles'), where('email', '==', normalizedEmail))
+        const snapByEmail = await getDocs(qEmail)
+        for (const d of snapByEmail.docs) {
+          matchedProfileIds.add(d.id)
+          if (!existingProfileCohort && d.data()?.cohort) {
+            existingProfileCohort = d.data()?.cohort
+          }
+        }
+      }
+
+      let finalCohort: string
+      if (isProviderRole) {
+        finalCohort =
+          cohort !== undefined
+            ? cohort.trim()
+            : (userData?.cohort || existingProfileCohort || '개발했슈 1기')
+      } else if (isVisitorRole) {
+        finalCohort = ''
+      } else {
+        finalCohort = cohort !== undefined ? cohort.trim() : (userData?.cohort || '')
+      }
+
+      await setDoc(userRef, {
+        role: newRole,
+        cohort: finalCohort,
+        updated_at: now,
+      }, { merge: true })
+
+      if (isProviderRole) {
+        if (matchedProfileIds.size > 0) {
+          for (const docId of matchedProfileIds) {
+            await setDoc(doc(db, 'creator_profiles', docId), {
+              cohort: finalCohort,
+              updated_at: now,
+            }, { merge: true })
+          }
+        } else {
+          const profileDocId = normalizedEmail || userId
+          await setDoc(doc(db, 'creator_profiles', profileDocId), {
+            id: profileDocId,
+            user_id: targetUid || userId,
+            email: normalizedEmail,
+            nickname: displayName,
+            cohort: finalCohort,
+            bio_short: finalCohort ? `${finalCohort} 제작자입니다 🍕` : '개발했슈 제작자입니다 🍕',
+            character_image_url: userData?.avatar_url || '',
+            created_at: now,
+            updated_at: now,
+          }, { merge: true })
+        }
+      } else if (isVisitorRole && matchedProfileIds.size > 0) {
+        for (const docId of matchedProfileIds) {
+          await setDoc(doc(db, 'creator_profiles', docId), {
+            cohort: '',
+            updated_at: now,
+          }, { merge: true })
+        }
+      }
+
+      revalidatePath('/')
+      revalidatePath('/admin')
+      revalidatePath('/creators')
+      revalidatePath('/mypage')
+      revalidatePath('/mypage/edit')
+      return { success: true, role: newRole, cohort: finalCohort }
+    }
   } catch (e: any) {
     console.error('updateUserRoleAction error:', e)
     return { error: e.message || '회원 권한 변경 중 오류가 발생했습니다.' }

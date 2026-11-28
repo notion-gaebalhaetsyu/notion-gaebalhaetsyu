@@ -15,16 +15,16 @@ export default function ProfileEditForm({
   
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const verifiedCohort = initialProfile?.cohort?.trim() || ''
+  const [isVerifiedCohort] = useState(Boolean(verifiedCohort))
   const [formData, setFormData] = useState({
     nickname: initialProfile?.nickname || '',
     bio_short: initialProfile?.bio_short || '',
     bio_long: initialProfile?.bio_long || '',
     character_image_url: initialProfile?.character_image_url || '',
     skills: initialProfile?.skills?.join(', ') || '',
-    cohort_code: initialProfile?.cohort === '개발했슈 1기' ? '개발했슈 1기 인증됨' : '',
+    cohort_code: verifiedCohort ? `${verifiedCohort} 인증됨` : '',
   })
-
-  const [is1stGen, setIs1stGen] = useState(initialProfile?.cohort === '개발했슈 1기')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -138,15 +138,15 @@ export default function ProfileEditForm({
         />
       </div>
 
-      {/* 1기 해시코드 인증 영역 */}
+      {/* 기수 해시코드 인증 영역 */}
       <div className="bg-bakery-beige/60 p-5 rounded-2xl border border-toast-brown/20">
         <div className="flex items-center justify-between mb-2">
           <label className="block text-ink font-bold text-sm flex items-center gap-1.5">
-            <span>🍕</span> 개발했슈 1기 해시 코드 (인증 번호)
+            <span>🍕</span> 개발했슈 기수 해시 코드 (인증 번호)
           </label>
-          {is1stGen && (
+          {isVerifiedCohort && (
             <span className="bg-forest-green text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-              1기 제작자 인증됨 ✔
+              {verifiedCohort} 제작자 인증됨 ✔
             </span>
           )}
         </div>
@@ -155,12 +155,12 @@ export default function ProfileEditForm({
           name="cohort_code"
           value={formData.cohort_code}
           onChange={handleChange}
-          disabled={is1stGen}
+          disabled={isVerifiedCohort}
           className="w-full border border-toast-brown/30 rounded-xl px-4 py-3 bg-white focus:outline-none focus:border-forest-green font-mono text-sm disabled:bg-gray-100"
-          placeholder="사전 공유받은 1기 해시 코드를 입력하세요 (예: dev1234)"
+          placeholder="사전 공유받은 기수 해시 코드를 입력하세요 (예: dev1_8f9c2a)"
         />
         <p className="text-xs text-ink/60 mt-1.5">
-          개발했슈 1기 참가자분들은 사전에 공유된 코드를 입력하시면 1기 제작자 권한이 부여됩니다.
+          개발했슈 참가자분들은 사전에 공유된 코드를 입력하시면 해당 기수 제작자 권한이 부여됩니다.
         </p>
       </div>
 

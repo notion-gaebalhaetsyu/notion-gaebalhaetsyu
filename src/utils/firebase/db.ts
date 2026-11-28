@@ -613,14 +613,44 @@ export async function getUserProfile(userIdOrEmail: string): Promise<DbUser | nu
 
 export async function getAllUsers(): Promise<DbUser[]> {
   try {
-    if (adminDb) {
-      const snap = await adminDb.collection('users').orderBy('created_at', 'desc').get();
-      return snap.docs.map(d => ({ id: d.id, ...d.data() } as DbUser));
-    } else {
-      const q = query(collection(db, 'users'), orderBy('created_at', 'desc'));
-      const snap = await getDocs(q);
-      return snap.docs.map(d => ({ id: d.id, ...d.data() } as DbUser));
+    const fetchUsersPromise = (async (): Promise<DbUser[]> => {
+      if (adminDb) {
+        const snap = await adminDb.collection('users').orderBy('created_at', 'desc').get();
+        return snap.docs.map(d => ({ ...(d.data() as DbUser), id: d.id }));
+      } else {
+        const q = query(collection(db, 'users'), orderBy('created_at', 'desc'));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ ...(d.data() as DbUser), id: d.id }));
+      }
+    })();
+
+    const [users, creatorProfiles] = await Promise.all([
+      fetchUsersPromise,
+      getAllCreatorProfiles(),
+    ]);
+
+    const creatorByKey = new Map<string, CreatorProfile>();
+    for (const cp of creatorProfiles) {
+      if (cp.email) creatorByKey.set(cp.email.toLowerCase().trim(), cp);
+      if (cp.id) creatorByKey.set(cp.id.toLowerCase().trim(), cp);
+      if (cp.user_id) creatorByKey.set(cp.user_id, cp);
     }
+
+    return users.map(u => {
+      const normalizedEmail = u.email?.toLowerCase().trim();
+      const matchedCreator =
+        (normalizedEmail ? creatorByKey.get(normalizedEmail) : undefined) ||
+        creatorByKey.get(u.id.toLowerCase().trim()) ||
+        (u.uid ? creatorByKey.get(u.uid) : undefined);
+
+      const resolvedCohort =
+        u.cohort !== undefined ? u.cohort : (matchedCreator?.cohort || '');
+
+      return {
+        ...u,
+        cohort: resolvedCohort,
+      };
+    });
   } catch (error) {
     console.error('getAllUsers error:', error);
     return [];
